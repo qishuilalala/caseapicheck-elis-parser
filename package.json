@@ -1,0 +1,25 @@
+{
+  "name": "caseapicheck-elis-parser",
+  "version": "1.0.0",
+  "description": "Zero-dependency ES module for decoding USCIS ELIS case API JSON payloads, detecting silent updates (FTA0/FTA1/H008), redacting PII, and auditing N-400 physical presence days.",
+  "type": "module",
+  "main": "src/engine.mjs",
+  "scripts": {
+    "test": "node --test test/engine.test.mjs"
+  },
+  "keywords": [
+    "uscis",
+    "immigration-tools",
+    "elis",
+    "n400",
+    "json-parser",
+    "privacy-first",
+    "civic-tech"
+  ],
+  "homepage": "https://caseapicheck.com/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qishuilalala/caseapicheck-elis-parser.git"
+  },
+  "license": "MIT"
+}
