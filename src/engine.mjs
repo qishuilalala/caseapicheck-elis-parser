@@ -378,6 +378,76 @@ export const EVENT_CODES = Object.freeze([
     mythNote:
       "Review the written notice immediately for strict Form I-290B or N-336 filing deadlines.",
   },
+  {
+    code: "CaseClosed",
+    stage: "Decision",
+    title: "Case Administratively Closed",
+    summary:
+      "ELIS marked the filing closed following final adjudication, withdrawal, or administrative closure.",
+    sourceType: "niem",
+    mythNote:
+      "Administrative closure is distinct from denial; verify the closing notice PDF in myUSCIS Documents.",
+  },
+  {
+    code: "BiometricsWaived",
+    stage: "Biometrics",
+    title: "Biometrics Requirement Waived",
+    summary:
+      "USCIS waived biometrics capture for this petition based on eligibility rules or existing records.",
+    sourceType: "niem",
+    mythNote:
+      "No ASC appointment is required unless USCIS subsequently schedules one.",
+  },
+  {
+    code: "OathCompleted",
+    stage: "Decision",
+    title: "Naturalization Oath Completed",
+    summary:
+      "Applicant took the Oath of Allegiance and USCIS recorded completion of naturalization.",
+    sourceType: "niem",
+    mythNote:
+      "Keep your Certificate of Naturalization safe and update Social Security and passport records.",
+  },
+  {
+    code: "NoticeMailed",
+    stage: "Review",
+    title: "Official Notice Generated & Mailed",
+    summary:
+      "USCIS generated an official Form I-797 notice and queued physical USPS mailing.",
+    sourceType: "niem",
+    mythNote:
+      "Digital PDFs in your myUSCIS Documents tab usually appear days before the paper letter arrives.",
+  },
+  {
+    code: "AddressUpdated",
+    stage: "Intake",
+    title: "Applicant Address Updated (AR-11)",
+    summary:
+      "USCIS recorded an address change on the active electronic case file.",
+    sourceType: "niem",
+    mythNote:
+      "Verify that upcoming mailed notices and cards reflect your updated mailing address.",
+  },
+  {
+    code: "RFEExpired",
+    stage: "Hold",
+    title: "RFE Response Window Elapsed",
+    summary:
+      "System flagged that an evidence response deadline passed without a logged timely response.",
+    sourceType: "niem",
+    mythNote:
+      "If you submitted your RFE response on time, verify delivery proof and contact USCIS immediately.",
+  },
+  {
+    code: "AppealFiled",
+    stage: "Hold",
+    title: "Appeal or Motion to Reopen Logged",
+    summary:
+      "Form I-290B or N-336 appeal/motion packet was linked to the underlying electronic case.",
+    sourceType: "niem",
+    mythNote:
+      "Appeals and motions are routed separately from initial processing queues.",
+  },
 ]);
 
 const EVENT_CODE_MAP = new Map();
@@ -534,28 +604,11 @@ export const SAMPLE_CASE_AFTER = Object.freeze({
   error: null,
 });
 
-export const SAMPLE_TRIPS_5YR = Object.freeze([
-  {
-    departDate: "2022-07-10",
-    returnDate: "2022-07-24",
-    note: "Canada family visit",
-  },
-  {
-    departDate: "2023-12-18",
-    returnDate: "2024-01-09",
-    note: "Winter holiday abroad",
-  },
-  {
-    departDate: "2024-08-03",
-    returnDate: "2024-08-19",
-    note: "UK conference",
-  },
-  {
-    departDate: "2025-11-05",
-    returnDate: "2025-11-18",
-    note: "Japan vacation",
-  },
-]);
+export {
+  SAMPLE_TRIPS_5YR,
+  parseCbpTravelHistory,
+  calculateN400Presence,
+} from "./n400-engine.mjs";
 
 /**
  * Validate and normalize a 13-character USCIS receipt number and construct
@@ -575,6 +628,7 @@ export function buildMyUscisEndpoint(rawReceipt) {
       prefix: "",
       isElisIoe: false,
       url: "",
+      errorCode: "EMPTY_RECEIPT",
       error: "Enter a 13-character USCIS receipt number (e.g., IOE0929990001).",
     };
   }
@@ -586,6 +640,7 @@ export function buildMyUscisEndpoint(rawReceipt) {
       prefix,
       isElisIoe: false,
       url: "",
+      errorCode: "INVALID_FORMAT",
       error:
         "Receipt numbers must be 3 letters followed by 10 digits (e.g., IOE0929990001 or MSC2390012345).",
     };
@@ -598,6 +653,7 @@ export function buildMyUscisEndpoint(rawReceipt) {
     normalized,
     prefix,
     isElisIoe,
+    isKnownLegacyPrefix: NON_ELIS_PREFIXES.has(prefix),
     url,
   };
 
@@ -624,7 +680,10 @@ export function parseCasePayload(rawText) {
     };
   }
 
-  const trimmed = rawText.trim();
+  let trimmed = rawText.replace(/^\uFEFF/, "").trim();
+  if (trimmed.startsWith("```")) {
+    trimmed = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  }
   if (!trimmed) {
     return {
       ok: false,
@@ -680,6 +739,7 @@ export function parseCasePayload(rawText) {
     return {
       ok: false,
       errorCode: "USCIS_API_ERROR",
+      errorDetail: detail ? String(detail) : "",
       errorHint: detail
         ? `USCIS API returned an error: ${detail}`
         : "USCIS API returned an error envelope. Confirm you are signed into my.uscis.gov and own this receipt.",
@@ -822,6 +882,9 @@ export function analyzeCase(data, nowIso) {
   const lastEventMs = latestEvent ? latestEvent.timestamp : NaN;
 
   let silentTouchDetected = false;
+  let silentTouchMode = "synced";
+  let silentTouchEventCode = "";
+  let silentTouchDeltaLabel = "";
   let silentTouchReason =
     "No silent touch detected; updatedAtTimestamp aligns with the latest logged event.";
 
@@ -829,7 +892,10 @@ export function analyzeCase(data, nowIso) {
     const gap = updatedMs - lastEventMs;
     if (gap > SILENT_TOUCH_THRESHOLD_MS) {
       silentTouchDetected = true;
-      silentTouchReason = `updatedAtTimestamp is ${formatDurationDelta(gap).slice(1)} newer than the latest logged event (${latestEvent.eventCode}), indicating an internal backend update without a new public event code.`;
+      silentTouchMode = "ahead_of_event";
+      silentTouchEventCode = latestEvent.eventCode;
+      silentTouchDeltaLabel = formatDurationDelta(gap).slice(1);
+      silentTouchReason = `updatedAtTimestamp is ${silentTouchDeltaLabel} newer than the latest logged event (${latestEvent.eventCode}), indicating an internal backend update without a new public event code.`;
     }
   } else if (
     Number.isFinite(updatedMs) &&
@@ -838,6 +904,8 @@ export function analyzeCase(data, nowIso) {
     updatedMs - submissionMs > SILENT_TOUCH_THRESHOLD_MS
   ) {
     silentTouchDetected = true;
+    silentTouchMode = "empty_events";
+    silentTouchDeltaLabel = formatDurationDelta(updatedMs - submissionMs).slice(1);
     silentTouchReason =
       "updatedAtTimestamp advanced after submission with zero logged events in the events array.";
   }
@@ -861,12 +929,101 @@ export function analyzeCase(data, nowIso) {
   };
 
   const elisChannelType = String(raw.elisChannelType ?? "").trim();
+  const notices = Array.isArray(raw.notices)
+    ? raw.notices.map((n) => ({
+        letterId: String(n?.letterId ?? n?.noticeId ?? "").trim(),
+        generationDate: String(n?.generationDate ?? n?.createdAt ?? "").slice(0, 10),
+        description: String(n?.letterDescription ?? n?.noticeType ?? n?.title ?? "USCIS Notice").trim(),
+      }))
+    : [];
+  const evidenceRequests = Array.isArray(raw.evidenceRequests)
+    ? raw.evidenceRequests.map((er) => ({
+        requestId: String(er?.evidenceRequestId ?? er?.id ?? "").trim(),
+        createdAt: String(er?.createdAt ?? er?.generationDate ?? "").slice(0, 10),
+        responseDeadline: String(er?.responseDeadline ?? er?.dueDate ?? "").slice(0, 10),
+        status: String(er?.status ?? er?.noticeType ?? "Pending").trim(),
+      }))
+    : [];
   const evidenceRequestsCount = Array.isArray(raw.evidenceRequests)
     ? raw.evidenceRequests.length
     : Number(raw.evidenceRequestsCount || 0);
   const noticesCount = Array.isArray(raw.notices)
     ? raw.notices.length
     : Number(raw.noticesCount || 0);
+
+  const stageOrder = ["Intake", "Biometrics", "Review", "Evidence", "Interview", "Decision"];
+  const reachedStagesSet = new Set(["Intake"]);
+  const stageDates = {};
+  if (submissionDate) stageDates.Intake = submissionDate;
+  let hasHold = false;
+  let highestIdx = 0;
+  let prevMs = Number.isFinite(submissionMs) ? submissionMs : null;
+
+  for (const ev of events) {
+    let deltaFromPrevDays = null;
+    let deltaFromPrevLabel = "";
+    if (ev.timestamp !== null && prevMs !== null && Number.isFinite(prevMs)) {
+      const diffDays = Math.max(0, Math.round((ev.timestamp - prevMs) / DAY_MS));
+      deltaFromPrevDays = diffDays;
+      deltaFromPrevLabel = `+${diffDays}d`;
+    }
+    ev.deltaFromPrevDays = deltaFromPrevDays;
+    ev.deltaFromPrevLabel = deltaFromPrevLabel;
+    if (ev.timestamp !== null) prevMs = ev.timestamp;
+
+    const st = ev.decoded?.stage;
+    const evDate = ev.eventDateTime ? ev.eventDateTime.slice(0, 10) : "";
+    if (st && evDate) {
+      stageDates[st] = evDate;
+    }
+    if (st === "Hold") {
+      hasHold = true;
+      continue;
+    }
+    const idx = stageOrder.indexOf(st);
+    if (idx !== -1) {
+      reachedStagesSet.add(st);
+      if (idx > highestIdx) highestIdx = idx;
+    }
+  }
+  if (flags.closed) {
+    reachedStagesSet.add("Decision");
+    highestIdx = stageOrder.length - 1;
+    if (!stageDates.Decision && updatedAt) stageDates.Decision = updatedAt;
+  }
+  const currentStage = hasHold && !flags.closed ? "Hold" : stageOrder[highestIdx];
+  const reachedStages = stageOrder.filter((s) => reachedStagesSet.has(s));
+
+  let diagnosisKey = "ROUTINE_PROGRESS";
+  if (flags.closed) diagnosisKey = "CLOSED";
+  else if (flags.actionRequired || evidenceRequestsCount > 0) diagnosisKey = "ACTION_REQUIRED";
+  else if (flags.cmsFailure) diagnosisKey = "CMS_FAILURE";
+  else if (currentStage === "Hold") diagnosisKey = "HOLD_WAIT";
+  else if (currentStage === "Interview") diagnosisKey = "INTERVIEW_UPCOMING";
+  else if (silentTouchDetected && noticesCount > 0) diagnosisKey = "SILENT_TOUCH_WITH_NOTICES";
+  else if (silentTouchDetected) diagnosisKey = "SILENT_TOUCH_ACTIVE";
+
+  const nextActions = [];
+  if (flags.actionRequired || evidenceRequestsCount > 0) {
+    nextActions.push("ACTION_REQUIRED_URGENT");
+  }
+  if (flags.cmsFailure) {
+    nextActions.push("CMS_SYNC_FAILURE");
+  }
+  if (silentTouchDetected && noticesCount > 0) {
+    nextActions.push("SILENT_TOUCH_CHECK_DOCS");
+  } else if (silentTouchDetected) {
+    nextActions.push("SILENT_TOUCH_MONITOR");
+  }
+  if (flags.nonElisPaperFiled || (receiptNumber && !receiptNumber.startsWith("IOE"))) {
+    nextActions.push("NON_ELIS_LEGACY");
+  }
+  if (flags.closed) {
+    nextActions.push("CASE_CLOSED_VERIFY");
+  }
+  if (nextActions.length === 0) {
+    nextActions.push("ROUTINE_QUEUE_WAIT");
+  }
 
   // Non-PII structural fingerprint (excludes applicantName, A-number, address, and raw receipt).
   const fingerprintInput = JSON.stringify({
@@ -891,6 +1048,9 @@ export function analyzeCase(data, nowIso) {
     updatedAtTimestamp,
     lastEventTimestamp,
     silentTouchDetected,
+    silentTouchMode,
+    silentTouchEventCode,
+    silentTouchDeltaLabel,
     silentTouchReason,
     daysSinceUpdate,
     daysSinceSubmission,
@@ -898,6 +1058,14 @@ export function analyzeCase(data, nowIso) {
     elisChannelType,
     evidenceRequestsCount,
     noticesCount,
+    notices,
+    evidenceRequests,
+    currentStage,
+    reachedStages,
+    stageDates,
+    hasHold,
+    diagnosisKey,
+    nextActions,
     events,
     rawHash,
   };
@@ -1049,476 +1217,9 @@ export function redactCaseForShare(analyzed, options = {}) {
       typeof analyzed.daysSinceUpdate === "number" ? analyzed.daysSinceUpdate : null,
     statusLabel,
     flagsSummary,
+    currentStage: String(analyzed.currentStage || "Intake"),
+    reachedStages: Array.isArray(analyzed.reachedStages) ? [...analyzed.reachedStages] : ["Intake"],
+    hasHold: Boolean(analyzed.hasHold),
     events,
-  };
-}
-
-// --- UTC Calendar Date Helpers (DST-safe) ---
-
-function isValidYmd(year, month, day) {
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const d = new Date(Date.UTC(year, month - 1, day));
-  return (
-    d.getUTCFullYear() === year &&
-    d.getUTCMonth() === month - 1 &&
-    d.getUTCDate() === day
-  );
-}
-
-function formatYmd(year, month, day) {
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-}
-
-/**
- * Normalize YYYY-MM-DD, YYYY/MM/DD, or MM/DD/YYYY into YYYY-MM-DD. Returns "" if invalid.
- */
-function normalizeDateToken(token) {
-  const s = String(token ?? "").trim();
-  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
-  if (m) {
-    const y = Number(m[1]);
-    const mo = Number(m[2]);
-    const d = Number(m[3]);
-    return isValidYmd(y, mo, d) ? formatYmd(y, mo, d) : "";
-  }
-  m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(s);
-  if (m) {
-    const mo = Number(m[1]);
-    const d = Number(m[2]);
-    const y = Number(m[3]);
-    return isValidYmd(y, mo, d) ? formatYmd(y, mo, d) : "";
-  }
-  return "";
-}
-
-function parseYmdUtcMs(ymd) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd ?? "").trim());
-  if (!m) return NaN;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  if (!isValidYmd(y, mo, d)) return NaN;
-  return Date.UTC(y, mo - 1, d);
-}
-
-function daysBetweenYmd(startYmd, endYmd) {
-  const startMs = parseYmdUtcMs(startYmd);
-  const endMs = parseYmdUtcMs(endYmd);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return NaN;
-  return Math.round((endMs - startMs) / DAY_MS);
-}
-
-function addDaysYmd(ymd, deltaDays) {
-  const ms = parseYmdUtcMs(ymd);
-  if (!Number.isFinite(ms)) return "";
-  const d = new Date(ms + deltaDays * DAY_MS);
-  return formatYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-}
-
-function addYearsYmd(ymd, deltaYears) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd ?? "").trim());
-  if (!m) return "";
-  const targetYear = Number(m[1]) + deltaYears;
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  const maxDay = new Date(Date.UTC(targetYear, month, 0)).getUTCDate();
-  return formatYmd(targetYear, month, Math.min(day, maxDay));
-}
-
-/**
- * Parse pasted CBP I-94 travel history tables, CSV, or line-by-line trip strings.
- * Supports:
- * 1) Paired dates per line: "2024-01-10 -> 2024-01-25 Canada" or CSV/TSV pairs
- * 2) CBP I-94 event rows: "2024-01-25\tArrival\tJFK" paired chronologically with "2024-01-10\tDeparture\tJFK"
- * @param {string} rawText
- */
-export function parseCbpTravelHistory(rawText) {
-  const text = String(rawText ?? "").trim();
-  const trips = [];
-  const warnings = [];
-
-  if (!text) {
-    return { trips, warnings };
-  }
-
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const dateRegex = /\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\b/g;
-  const cbpEvents = [];
-
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const line = lines[idx];
-    const matches = [...line.matchAll(dateRegex)];
-
-    // Skip obvious header lines (no dates, contains header words)
-    if (matches.length === 0) {
-      if (
-        /^(date|row|#|depart|departure|arrival|type|location|port)/i.test(line)
-      ) {
-        continue;
-      }
-      warnings.push(`Line ${idx + 1}: no valid date found ("${line.slice(0, 60)}").`);
-      continue;
-    }
-
-    if (matches.length >= 2) {
-      const d1 = normalizeDateToken(matches[0][1]);
-      const d2 = normalizeDateToken(matches[1][1]);
-      if (!d1 || !d2) {
-        warnings.push(`Line ${idx + 1}: invalid calendar date ("${line.slice(0, 60)}").`);
-        continue;
-      }
-      if (d1 > d2) {
-        warnings.push(
-          `Line ${idx + 1}: departure date (${d1}) is after return date (${d2}); skipped.`
-        );
-        continue;
-      }
-      // Extract trailing or non-date note text
-      const afterSecond = line
-        .slice(matches[1].index + matches[1][0].length)
-        .replace(/^[\s,|;\-]+/, "")
-        .trim();
-      trips.push({
-        departDate: d1,
-        returnDate: d2,
-        note: afterSecond,
-      });
-      continue;
-    }
-
-    // Single date on line -> check for CBP I-94 Arrival / Departure row
-    const d = normalizeDateToken(matches[0][1]);
-    if (!d) {
-      warnings.push(`Line ${idx + 1}: invalid calendar date ("${line.slice(0, 60)}").`);
-      continue;
-    }
-
-    const isDeparture = /\b(depart(?:ure|ed)?|exit(?:ed)?|left)\b/i.test(line);
-    const isArrival = /\b(arriv(?:al|ed|e)|entry|re-?entry|entered)\b/i.test(line);
-
-    if (isDeparture && !isArrival) {
-      const note = line
-        .replace(matches[0][0], "")
-        .replace(/\b(depart(?:ure|ed)?|exit(?:ed)?|left)\b/gi, "")
-        .replace(/^[\s,|;\-]+|[\s,|;\-]+$/g, "")
-        .replace(/[\t,|]+/g, " ")
-        .trim();
-      cbpEvents.push({ date: d, type: "departure", note, lineNo: idx + 1 });
-    } else if (isArrival && !isDeparture) {
-      const note = line
-        .replace(matches[0][0], "")
-        .replace(/\b(arriv(?:al|ed|e)|entry|re-?entry|entered)\b/gi, "")
-        .replace(/^[\s,|;\-]+|[\s,|;\-]+$/g, "")
-        .replace(/[\t,|]+/g, " ")
-        .trim();
-      cbpEvents.push({ date: d, type: "arrival", note, lineNo: idx + 1 });
-    } else {
-      warnings.push(
-        `Line ${idx + 1}: found single date ${d} without Departure/Arrival marker or return date.`
-      );
-    }
-  }
-
-  // Pair CBP I-94 events chronologically (oldest -> newest)
-  if (cbpEvents.length > 0) {
-    cbpEvents.sort((a, b) => {
-      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-      // Same-day departure before arrival
-      if (a.type === b.type) return a.lineNo - b.lineNo;
-      return a.type === "departure" ? -1 : 1;
-    });
-
-    let openDeparture = null;
-    for (const ev of cbpEvents) {
-      if (ev.type === "departure") {
-        if (openDeparture) {
-          warnings.push(
-            `Unmatched departure on ${openDeparture.date} before another departure on ${ev.date}.`
-          );
-        }
-        openDeparture = ev;
-      } else if (ev.type === "arrival") {
-        if (!openDeparture) {
-          warnings.push(
-            `Arrival on ${ev.date} has no preceding departure in the pasted CBP log (may represent initial entry or pre-history travel).`
-          );
-        } else {
-          const noteParts = [openDeparture.note, ev.note].filter(Boolean);
-          const uniqueNote =
-            noteParts.length === 2 && noteParts[0] === noteParts[1]
-              ? noteParts[0]
-              : noteParts.join(" -> ");
-          trips.push({
-            departDate: openDeparture.date,
-            returnDate: ev.date,
-            note: uniqueNote,
-          });
-          openDeparture = null;
-        }
-      }
-    }
-    if (openDeparture) {
-      warnings.push(
-        `Departure on ${openDeparture.date} has no matching arrival yet (still abroad or missing row).`
-      );
-    }
-  }
-
-  trips.sort((a, b) =>
-    a.departDate !== b.departDate
-      ? a.departDate < b.departDate
-        ? -1
-        : 1
-      : a.returnDate < b.returnDate
-        ? -1
-        : 1
-  );
-
-  return { trips, warnings };
-}
-
-function csvEscape(value) {
-  const s = String(value ?? "");
-  if (/[",\r\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
-
-/**
- * Calculate USCIS N-400 physical presence, continuous-residence alerts,
- * 90-day early filing eligibility, Part 8 table rows, and CSV export.
- * @param {{ ruleYears?: 3|5, residentSince: string, targetFilingDate: string, trips?: Array<{ departDate: string, returnDate: string, note?: string }> }} input
- */
-export function calculateN400Presence({
-  ruleYears = 5,
-  residentSince,
-  targetFilingDate,
-  trips = [],
-} = {}) {
-  const years = Number(ruleYears) === 3 ? 3 : 5;
-  const requiredPresenceDays = years === 3 ? 548 : 913;
-  const statutoryWindowDays = years === 3 ? 1095 : 1825;
-
-  if (!Number.isFinite(parseYmdUtcMs(residentSince))) {
-    throw new TypeError("residentSince must be a valid YYYY-MM-DD date.");
-  }
-  if (!Number.isFinite(parseYmdUtcMs(targetFilingDate))) {
-    throw new TypeError("targetFilingDate must be a valid YYYY-MM-DD date.");
-  }
-
-  const anniversaryDate = addYearsYmd(residentSince, years);
-  const earliestFilingDate = addDaysYmd(anniversaryDate, -90);
-  const canFileEarlyOnTarget =
-    targetFilingDate >= earliestFilingDate && targetFilingDate >= residentSince;
-
-  const windowStart = addYearsYmd(targetFilingDate, -years);
-  const effectiveStart = residentSince > windowStart ? residentSince : windowStart;
-  const lprDaysInWindow = Math.max(0, daysBetweenYmd(effectiveStart, targetFilingDate));
-  const windowAbroadCutoffEnd = addDaysYmd(targetFilingDate, -1);
-
-  const warnings = [];
-  if (targetFilingDate < earliestFilingDate) {
-    warnings.push({
-      severity: "critical",
-      code: "EARLY_FILING_TOO_SOON",
-      message: `Target filing date (${targetFilingDate}) is earlier than the 90-day early filing date (${earliestFilingDate}). Filing early risks denial under INA § 334(a).`,
-    });
-  }
-
-  const normalizedTrips = [];
-  const abroadIntervals = [];
-
-  for (let i = 0; i < (trips || []).length; i += 1) {
-    const t = trips[i];
-    const departDate = normalizeDateToken(t?.departDate);
-    const returnDate = normalizeDateToken(t?.returnDate);
-    const note = String(t?.note ?? "").trim();
-
-    if (!departDate || !returnDate) {
-      warnings.push({
-        severity: "warning",
-        code: "INVALID_TRIP_DATE",
-        message: `Trip #${i + 1} has an invalid date and was skipped.`,
-      });
-      continue;
-    }
-    if (departDate > returnDate) {
-      warnings.push({
-        severity: "warning",
-        code: "REVERSED_TRIP_DATES",
-        message: `Trip #${i + 1} (${departDate} -> ${returnDate}) has departure after return and was skipped.`,
-      });
-      continue;
-    }
-
-    // USCIS rule: departure date and return date BOTH count as days inside the US.
-    const totalSpan = daysBetweenYmd(departDate, returnDate);
-    const daysOutside = Math.max(0, totalSpan - 1);
-
-    // Clip full abroad days [departDate + 1, returnDate - 1] to LPR statutory window [effectiveStart, targetFilingDate - 1]
-    const fullAbroadStart = addDaysYmd(departDate, 1);
-    const fullAbroadEnd = addDaysYmd(returnDate, -1);
-    let daysOutsideInWindow = 0;
-    let clippedToWindow = false;
-
-    if (daysOutside > 0 && lprDaysInWindow > 0) {
-      const clippedStart =
-        fullAbroadStart > effectiveStart ? fullAbroadStart : effectiveStart;
-      const clippedEnd =
-        fullAbroadEnd < windowAbroadCutoffEnd ? fullAbroadEnd : windowAbroadCutoffEnd;
-      if (clippedStart <= clippedEnd) {
-        daysOutsideInWindow = daysBetweenYmd(clippedStart, clippedEnd) + 1;
-        clippedToWindow =
-          clippedStart !== fullAbroadStart || clippedEnd !== fullAbroadEnd;
-        abroadIntervals.push({ start: clippedStart, end: clippedEnd });
-      }
-    }
-
-    const overlapsWindow =
-      daysOutsideInWindow > 0 ||
-      (returnDate >= effectiveStart && departDate <= targetFilingDate);
-
-    let continuousResidenceFlag = "OK";
-    if (daysOutside >= 365) {
-      continuousResidenceFlag = "BREAK_365_PLUS";
-      if (overlapsWindow) {
-        warnings.push({
-          severity: "critical",
-          code: "CONTINUOUS_RESIDENCE_BREAK_365",
-          message: `Trip ${departDate} -> ${returnDate} (${daysOutside} days outside) is >= 365 days and triggers an automatic break of continuous residence under INA § 316(b).`,
-        });
-      }
-    } else if (daysOutside >= 180) {
-      continuousResidenceFlag = "PRESUMPTION_180_PLUS";
-      if (overlapsWindow) {
-        warnings.push({
-          severity: "warning",
-          code: "CONTINUOUS_RESIDENCE_WARNING_180",
-          message: `Trip ${departDate} -> ${returnDate} (${daysOutside} days outside) is >= 180 days and creates a rebuttable presumption of breaking continuous residence.`,
-        });
-      }
-    }
-
-    normalizedTrips.push({
-      departDate,
-      returnDate,
-      daysOutside,
-      daysOutsideInWindow,
-      clippedToWindow,
-      continuousResidenceFlag,
-      note,
-    });
-  }
-
-  // Merge overlapping abroad intervals inside the window so overlapping rows never double-subtract days
-  let totalDaysOutside = 0;
-  if (abroadIntervals.length > 0) {
-    abroadIntervals.sort((a, b) =>
-      a.start !== b.start ? (a.start < b.start ? -1 : 1) : a.end < b.end ? -1 : 1
-    );
-    const merged = [abroadIntervals[0]];
-    let overlapWarned = false;
-    for (let i = 1; i < abroadIntervals.length; i += 1) {
-      const curr = abroadIntervals[i];
-      const prev = merged[merged.length - 1];
-      if (curr.start <= prev.end) {
-        if (!overlapWarned) {
-          overlapWarned = true;
-          warnings.push({
-            severity: "warning",
-            code: "OVERLAPPING_TRIPS",
-            message:
-              "Two or more trips have overlapping abroad dates; overlapping days were deduplicated in the total physical presence count.",
-          });
-        }
-        if (curr.end > prev.end) {
-          prev.end = curr.end;
-        }
-      } else {
-        merged.push(curr);
-      }
-    }
-    for (const seg of merged) {
-      totalDaysOutside += daysBetweenYmd(seg.start, seg.end) + 1;
-    }
-  }
-
-  const daysPresent = Math.max(0, lprDaysInWindow - totalDaysOutside);
-  const surplusOrDeficitDays = daysPresent - requiredPresenceDays;
-  const meetsPhysicalPresenceOnly = daysPresent >= requiredPresenceDays;
-  const has365DayBreak = warnings.some(
-    (w) => w.code === "CONTINUOUS_RESIDENCE_BREAK_365"
-  );
-  const has180DayWarning = warnings.some(
-    (w) => w.code === "CONTINUOUS_RESIDENCE_WARNING_180"
-  );
-
-  if (!meetsPhysicalPresenceOnly) {
-    warnings.push({
-      severity: "critical",
-      code: "INSUFFICIENT_PHYSICAL_PRESENCE",
-      message: `Estimated physical presence (${daysPresent} days) is ${requiredPresenceDays - daysPresent} day(s) below the ${requiredPresenceDays}-day statutory requirement.`,
-    });
-  }
-
-  const part8Rows = normalizedTrips.map((row, idx) => ({
-    index: idx + 1,
-    ...row,
-  }));
-
-  const csvHeader = [
-    "Trip",
-    "Departure Date",
-    "Return Date",
-    "Days Outside (Total)",
-    "Days Outside (Window)",
-    "Continuous Residence Flag",
-    "Notes",
-  ].join(",");
-
-  const csvLines = part8Rows.map((r) =>
-    [
-      r.index,
-      r.departDate,
-      r.returnDate,
-      r.daysOutside,
-      r.daysOutsideInWindow,
-      r.continuousResidenceFlag,
-      csvEscape(r.note),
-    ].join(",")
-  );
-
-  const csvText = [csvHeader, ...csvLines].join("\n");
-
-  return {
-    ruleYears: years,
-    statutoryLabel:
-      years === 3 ? "INA § 319(a) (3-Year Rule)" : "INA § 316(a) (5-Year Rule)",
-    requiredPresenceDays,
-    statutoryWindowDays,
-    residentSince,
-    targetFilingDate,
-    windowStart,
-    effectiveStart,
-    anniversaryDate,
-    earliestFilingDate,
-    canFileEarlyOnTarget,
-    lprDaysInWindow,
-    totalDaysOutside,
-    daysPresent,
-    surplusOrDeficitDays,
-    meetsPhysicalPresenceOnly,
-    meetsPresenceRequirement:
-      meetsPhysicalPresenceOnly && canFileEarlyOnTarget && !has365DayBreak,
-    has180DayWarning,
-    has365DayBreak,
-    warnings,
-    part8Rows,
-    csvText,
   };
 }

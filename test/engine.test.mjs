@@ -545,3 +545,123 @@ test("29. parseCbpTravelHistory does not misinterpret Indiana 'IN' as arrival", 
   assert.equal(res.trips[0].departDate, "2024-05-01");
   assert.equal(res.trips[0].returnDate, "2024-05-12");
 });
+
+test("30. analyzeCase extracts notices, evidenceRequests, currentStage, reachedStages, and nextActions", () => {
+  const before = analyzeCase(SAMPLE_CASE_BEFORE, "2026-07-08T16:40:00.000Z");
+  assert.equal(before.notices.length, 1);
+  assert.equal(before.notices[0].letterId, "NTC-2026-001");
+  assert.equal(before.currentStage, "Biometrics");
+  assert.deepEqual(before.reachedStages, ["Intake", "Biometrics"]);
+  assert.deepEqual(before.nextActions, ["ROUTINE_QUEUE_WAIT"]);
+
+  const after = analyzeCase(SAMPLE_CASE_AFTER, "2026-07-20T19:15:30.000Z");
+  assert.equal(after.currentStage, "Review");
+  assert.deepEqual(after.reachedStages, ["Intake", "Biometrics", "Review"]);
+  assert.ok(after.nextActions.includes("SILENT_TOUCH_CHECK_DOCS"));
+
+  const urgent = analyzeCase({
+    ...SAMPLE_CASE_BEFORE.data,
+    actionRequired: true,
+    cmsFailure: true,
+    evidenceRequests: [{ evidenceRequestId: "EV-1", createdAt: "2026-07-01", responseDeadline: "2026-09-20", status: "Open" }],
+  });
+  assert.equal(urgent.evidenceRequests.length, 1);
+  assert.ok(urgent.nextActions.includes("ACTION_REQUIRED_URGENT"));
+  assert.ok(urgent.nextActions.includes("CMS_SYNC_FAILURE"));
+});
+
+test("31. parseCasePayload handles UTF-8 BOM and markdown code fences cleanly", () => {
+  const bomFenced = `\uFEFF\`\`\`json\n${JSON.stringify(SAMPLE_CASE_BEFORE)}\n\`\`\``;
+  const res = parseCasePayload(bomFenced);
+  assert.equal(res.ok, true);
+  assert.equal(res.data.receiptNumber, "IOE0929990001");
+});
+
+test("32. parseCbpTravelHistory supports month-name dates and ISO timestamps", () => {
+  const input = [
+    "May 14, 2025\tArrival\tSFO",
+    "May 01, 2025\tDeparture\tSFO",
+    "2024-02-01T10:00:00Z -> 2024-02-10T18:00:00Z Tokyo",
+  ].join("\n");
+  const res = parseCbpTravelHistory(input);
+  assert.equal(res.warnings.length, 0);
+  assert.equal(res.trips.length, 2);
+  assert.equal(res.trips[0].departDate, "2024-02-01");
+  assert.equal(res.trips[0].returnDate, "2024-02-10");
+  assert.equal(res.trips[1].departDate, "2025-05-01");
+  assert.equal(res.trips[1].returnDate, "2025-05-14");
+});
+
+test("33. calculateN400Presence computes remainingAbroadBudgetDays, daysUntilEarliestFiling, and presencePercent", () => {
+  const ready = calculateN400Presence({
+    ruleYears: 5,
+    residentSince: "2020-01-01",
+    targetFilingDate: "2026-01-01",
+    trips: [{ departDate: "2024-01-01", returnDate: "2024-01-11", note: "10d" }],
+  });
+  assert.equal(ready.presencePercent, 100);
+  assert.equal(ready.daysUntilEarliestFiling, 0);
+  assert.equal(ready.remainingAbroadBudgetDays, ready.daysPresent - 913);
+
+  const tooSoon = calculateN400Presence({
+    ruleYears: 3,
+    residentSince: "2023-06-15",
+    targetFilingDate: "2026-03-10",
+    trips: [],
+  });
+  assert.equal(tooSoon.daysUntilEarliestFiling, 7);
+});
+
+test("34. localized metadata fields (errorCode, errorDetail, silentTouchMode, warningItems, warning params)", () => {
+  assert.equal(buildMyUscisEndpoint("").errorCode, "EMPTY_RECEIPT");
+  assert.equal(buildMyUscisEndpoint("BAD123").errorCode, "INVALID_FORMAT");
+  const msc = buildMyUscisEndpoint("MSC2390012345");
+  assert.equal(msc.isKnownLegacyPrefix, true);
+
+  const apiErr = parseCasePayload(JSON.stringify({ error: { message: "Forbidden" } }));
+  assert.equal(apiErr.errorCode, "USCIS_API_ERROR");
+  assert.equal(apiErr.errorDetail, "Forbidden");
+
+  const after = analyzeCase(SAMPLE_CASE_AFTER);
+  assert.equal(after.silentTouchMode, "ahead_of_event");
+  assert.equal(after.silentTouchEventCode, "FTA0");
+  assert.ok(after.silentTouchDeltaLabel.length > 0);
+
+  const cbp = parseCbpTravelHistory("Not a date row\n2025-01-01\tArrival\tSFO");
+  assert.equal(cbp.warningItems.length, 2);
+  assert.equal(cbp.warningItems[0].code, "CBP_NO_DATE");
+  assert.equal(cbp.warningItems[1].code, "CBP_UNMATCHED_ARRIVAL");
+
+  const n400 = calculateN400Presence({
+    ruleYears: 5,
+    residentSince: "2024-01-01",
+    targetFilingDate: "2026-01-01",
+    trips: [{ departDate: "2024-02-01", returnDate: "2024-10-01", note: "Long" }],
+  });
+  const w180 = n400.warnings.find((w) => w.code === "CONTINUOUS_RESIDENCE_WARNING_180");
+  assert.ok(w180 && w180.params.daysOutside === 242);
+});
+
+test("35. analyzeCase computes inter-event dwell time, stageDates, and diagnosisKey", () => {
+  const before = analyzeCase(SAMPLE_CASE_BEFORE);
+  assert.equal(before.events[0].deltaFromPrevDays, 0);
+  assert.equal(before.events[0].deltaFromPrevLabel, "+0d");
+  assert.equal(before.events[1].deltaFromPrevDays, 16);
+  assert.equal(before.events[1].deltaFromPrevLabel, "+16d");
+  assert.equal(before.stageDates.Intake, "2026-06-12");
+  assert.equal(before.stageDates.Biometrics, "2026-06-28");
+  assert.equal(before.diagnosisKey, "ROUTINE_PROGRESS");
+
+  const after = analyzeCase(SAMPLE_CASE_AFTER);
+  assert.equal(after.stageDates.Review, "2026-07-15");
+  assert.equal(after.diagnosisKey, "SILENT_TOUCH_WITH_NOTICES");
+
+  const holdCase = analyzeCase({
+    ...SAMPLE_CASE_BEFORE.data,
+    events: [{ eventCode: "H008", createdAtTimestamp: "2026-07-01T10:00:00.000Z" }],
+  });
+  assert.equal(holdCase.diagnosisKey, "HOLD_WAIT");
+
+  const closedCase = analyzeCase({ ...SAMPLE_CASE_BEFORE.data, closed: true });
+  assert.equal(closedCase.diagnosisKey, "CLOSED");
+});

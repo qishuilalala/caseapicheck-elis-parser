@@ -1,20 +1,31 @@
 {
   "name": "caseapicheck-elis-parser",
-  "version": "1.0.0",
-  "description": "Zero-dependency ES module for decoding USCIS ELIS case API JSON payloads, detecting silent updates (FTA0/FTA1/H008), redacting PII, and auditing N-400 physical presence days.",
+  "version": "1.1.0",
+  "description": "Zero-dependency ES module for decoding USCIS my.uscis.gov ELIS case API JSON (42 codes), detecting silent updates (FTA0/FTA1/H008), redacting PII, and auditing N-400 physical presence days.",
   "type": "module",
   "main": "src/engine.mjs",
+  "exports": {
+    ".": "./src/engine.mjs",
+    "./n400": "./src/n400-engine.mjs"
+  },
   "scripts": {
     "test": "node --test test/engine.test.mjs"
   },
   "keywords": [
     "uscis",
+    "uscis-api",
     "immigration-tools",
     "elis",
     "n400",
+    "physical-presence",
+    "cbp-i94",
+    "fta0",
+    "i485",
     "json-parser",
     "privacy-first",
-    "civic-tech"
+    "civic-tech",
+    "zero-dependency",
+    "javascript"
   ],
   "homepage": "https://caseapicheck.com/",
   "repository": {

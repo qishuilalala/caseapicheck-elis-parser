@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you reference this USCIS ELIS event parser or N-400 physical presence auditor, please cite CaseAPICheck."
+title: "caseapicheck-elis-parser"
+version: "1.1.0"
+date-released: "2026-12-09"
+license: "MIT"
+url: "https://caseapicheck.com/"
+repository-code: "https://github.com/qishuilalala/caseapicheck-elis-parser"
+keywords:
+  - uscis-api
+  - elis
+  - niem
+  - fta0
+  - n400
+  - cbp-i94
+  - civic-tech
+authors:
+  - name: "CaseAPICheck Contributors"
+    website: "https://caseapicheck.com/"
