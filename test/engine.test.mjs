@@ -60,14 +60,15 @@ test("1. engine.mjs has zero DOM, window, or localStorage dependencies", () => {
   assert.doesNotMatch(codeOnly, /\bsessionStorage\b/);
 });
 
-test("2. EVENT_CODES contains >= 30 codes across all 7 stages and includes all required codes", () => {
-  assert.ok(EVENT_CODES.length >= 30, `Expected >= 30 codes, got ${EVENT_CODES.length}`);
+test("2. EVENT_CODES contains 52 verified codes across all 7 stages and includes key NIEM & community codes", () => {
+  assert.equal(EVENT_CODES.length, 52, `Expected 52 verified codes, got ${EVENT_CODES.length}`);
   const required = [
-    "IAF", "FTA0", "FTA1", "H008", "FJ", "HA", "IK", "IKA", "SA", "RE",
-    "EA", "DA", "D1", "D2", "B001", "C001", "F001", "I001",
-    "BiometricsRequested", "BiometricsScheduled", "BiometricsReuse",
-    "CardProduced", "CardMailed", "RFEIssued", "RFEReceived", "NOIDIssued",
-    "InterviewScheduled", "CaseTransferred", "CaseApproved", "OathScheduled",
+    "AALB", "IAF", "AAB", "ABA", "AA0", "AF",
+    "FN", "FNA", "IMAF", "IMAG", "FNB", "FNC", "FNG", "FNH",
+    "FTA0", "FTA1", "IP", "FOA", "FT", "HC", "HD", "IG", "IH",
+    "FOB", "HB", "IK", "IKA", "IKE", "HA", "II", "IO", "IR",
+    "FH", "FHB", "FJ", "IM", "FKA", "FKB", "FM", "FL",
+    "DA", "DB", "H008", "SA", "EA", "EB", "H016", "IT", "FP", "IN", "LEE", "LED",
   ];
   const codeSet = new Set(EVENT_CODES.map((e) => e.code));
   for (const code of required) {
@@ -91,8 +92,8 @@ test("3. FTA1 mythNote clarifies it is NOT Failure to Appear and mentions ackedB
 });
 
 test("4. lookupEventCode handles case-insensitivity, unknown codes, and empty input", () => {
-  const hit = lookupEventCode("  biometricsscheduled ");
-  assert.equal(hit.code, "BiometricsScheduled");
+  const hit = lookupEventCode("  imaf ");
+  assert.equal(hit.code, "IMAF");
   assert.equal(hit.stage, "Biometrics");
 
   const unknown = lookupEventCode("XYZ999");
@@ -658,10 +659,73 @@ test("35. analyzeCase computes inter-event dwell time, stageDates, and diagnosis
 
   const holdCase = analyzeCase({
     ...SAMPLE_CASE_BEFORE.data,
-    events: [{ eventCode: "H008", createdAtTimestamp: "2026-07-01T10:00:00.000Z" }],
+    events: [{ eventCode: "FOB", createdAtTimestamp: "2026-07-01T10:00:00.000Z" }],
   });
   assert.equal(holdCase.diagnosisKey, "HOLD_WAIT");
 
+  const holdLiftedCase = analyzeCase({
+    ...SAMPLE_CASE_BEFORE.data,
+    events: [
+      { eventCode: "FOB", createdAtTimestamp: "2026-07-01T10:00:00.000Z" },
+      { eventCode: "FT", createdAtTimestamp: "2026-07-05T10:00:00.000Z" },
+    ],
+  });
+  assert.equal(holdLiftedCase.diagnosisKey, "ROUTINE_PROGRESS");
+
+  const evidenceCase = analyzeCase({
+    ...SAMPLE_CASE_BEFORE.data,
+    events: [{ eventCode: "IK", createdAtTimestamp: "2026-07-01T10:00:00.000Z" }],
+  });
+  assert.equal(evidenceCase.diagnosisKey, "EVIDENCE");
+
+  for (const decCode of ["H008", "EA", "DA"]) {
+    const decCase = analyzeCase({
+      ...SAMPLE_CASE_BEFORE.data,
+      events: [{ eventCode: decCode, createdAtTimestamp: "2026-07-01T10:00:00.000Z" }],
+    });
+    assert.equal(decCase.diagnosisKey, "DECISION", `${decCode} should diagnose DECISION`);
+  }
+
   const closedCase = analyzeCase({ ...SAMPLE_CASE_BEFORE.data, closed: true });
   assert.equal(closedCase.diagnosisKey, "CLOSED");
+});
+
+test("36. NIEM 5.0 & community code corrections prevent fatal inversions", () => {
+  const h008 = lookupEventCode("H008");
+  assert.equal(h008.stage, "Decision");
+  assert.match(h008.mythNote, /July 22.?23, 2026/);
+  assert.equal(lookupEventCode("EA").stage, "Decision");
+  assert.match(lookupEventCode("EA").title, /Denial/i);
+  assert.equal(lookupEventCode("IK").stage, "Evidence");
+  assert.equal(lookupEventCode("HA").stage, "Evidence");
+  assert.equal(lookupEventCode("FJ").stage, "Interview");
+  assert.equal(lookupEventCode("FL").stage, "Interview");
+  assert.match(lookupEventCode("FL").title, /Failed to Appear/i);
+  assert.equal(lookupEventCode("IAF").stage, "Intake");
+  assert.match(lookupEventCode("FTA0").summary, /DATABASE CHECKS RECEIVED/);
+});
+
+test("37. parseCbpTravelHistory pairs same-day departures/arrivals and consecutive same-date turns cleanly", () => {
+  const sameDay = parseCbpTravelHistory([
+    "2025-03-10\tDeparture\tDetroit",
+    "2025-03-10\tArrival\tDetroit",
+  ].join("\n"));
+  assert.equal(sameDay.warnings.length, 0);
+  assert.equal(sameDay.trips.length, 1);
+  assert.equal(sameDay.trips[0].departDate, "2025-03-10");
+  assert.equal(sameDay.trips[0].returnDate, "2025-03-10");
+
+  // Previous open trip returns same day another trip departs (reverse order in CBP table)
+  const backToBack = parseCbpTravelHistory([
+    "2025-06-10\tArrival\tJFK",
+    "2025-06-05\tDeparture\tJFK",
+    "2025-06-05\tArrival\tJFK",
+    "2025-06-01\tDeparture\tJFK",
+  ].join("\n"));
+  assert.equal(backToBack.warnings.length, 0);
+  assert.equal(backToBack.trips.length, 2);
+  assert.deepEqual(
+    backToBack.trips.map((t) => [t.departDate, t.returnDate]),
+    [["2025-06-01", "2025-06-05"], ["2025-06-05", "2025-06-10"]]
+  );
 });

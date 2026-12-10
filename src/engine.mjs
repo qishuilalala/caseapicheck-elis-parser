@@ -23,430 +23,432 @@ export const VALID_STAGES = Object.freeze([
 ]);
 
 /**
- * Curated NIEM / ELIS & community-observed USCIS backend event codes.
- * Note: Community codes are not officially documented by USCIS; summaries reflect
- * verified schema definitions ("niem") or corroborated applicant observations ("community").
+ * Verified NIEM 5.0 (BenefitDocumentStatusCategoryCodeSimpleType) & corroborated
+ * community-observed myUSCIS ELIS backend event codes (52 codes total).
  */
 export const EVENT_CODES = Object.freeze([
+  // --- Intake (6 NIEM) ---
+  {
+    code: "AALB",
+    stage: "Intake",
+    title: "Received at the Lockbox",
+    summary: "NIEM 5.0 intake code confirming a paper packet reached a USCIS Lockbox facility.",
+    sourceType: "niem",
+    mythNote: "Early intake scan milestone; adjudication has not started yet.",
+  },
   {
     code: "IAF",
     stage: "Intake",
-    title: "Intake Application Filed",
-    summary:
-      "Initial ELIS intake record confirming the e-filed or scanned packet entered the digital case ledger.",
+    title: "Receipt Letter Emailed",
+    summary: "NIEM 5.0 definition: RECEIPT LETTER EMAILED. ELIS logged initial filing receipt confirmation.",
     sourceType: "niem",
-    mythNote:
-      "Routine filing milestone. It does not mean an adjudicator has reviewed the merits yet.",
+    mythNote: "Often misread online as 'Intake Application Filed'; it simply marks routine receipt confirmation.",
   },
   {
-    code: "I001",
+    code: "AAB",
     stage: "Intake",
-    title: "Initial Intake Processing",
-    summary:
-      "Early intake queue marker observed after receipt generation and initial fee/form validation.",
-    sourceType: "community",
-    mythNote:
-      "Automated system step; does not signal an approval or RFE.",
+    title: "Received - Fingerprint Fee",
+    summary: "NIEM 5.0 intake code logging receipt and validation of the biometrics fee.",
+    sourceType: "niem",
+    mythNote: "Routine payment milestone; biometrics scheduling happens separately.",
   },
   {
-    code: "C001",
+    code: "ABA",
     stage: "Intake",
-    title: "Case Record Created in ELIS",
-    summary:
-      "Backend case shell initialized or linked across service center tracking databases.",
-    sourceType: "community",
-    mythNote:
-      "Often appears alongside early receipt syncs; harmless if repeated during system migration.",
+    title: "Received, Fee Waived",
+    summary: "NIEM 5.0 intake code indicating the filing was accepted with a fee waiver.",
+    sourceType: "niem",
+    mythNote: "Fee waiver acceptance only; merits review occurs later.",
   },
+  {
+    code: "AA0",
+    stage: "Intake",
+    title: "Attorney Attached (G-28)",
+    summary: "NIEM 5.0 code AA0 (listed under AAO ATTORNEY ATTACHED) linking Form G-28 counsel to the file.",
+    sourceType: "niem",
+    mythNote: "NIEM encodes this with digit zero (AA0); confirms legal representative link in ELIS.",
+  },
+  {
+    code: "AF",
+    stage: "Intake",
+    title: "Rejected",
+    summary: "NIEM 5.0 intake code indicating the filing package was rejected at intake (e.g. fee or signature).",
+    sourceType: "niem",
+    mythNote: "Intake rejection returns an unfiled packet; distinct from a merits denial (EA/H016).",
+  },
+  // --- Biometrics (7 NIEM + 1 Community) ---
+  {
+    code: "FN",
+    stage: "Biometrics",
+    title: "Fingerprint / Agency Checks Ordered",
+    summary: "NIEM 5.0 code logged when USCIS orders initial fingerprint or agency background checks.",
+    sourceType: "niem",
+    mythNote: "Internal check order; wait for FNA/IMAF or reuse confirmation for ASC instructions.",
+  },
+  {
+    code: "FNA",
+    stage: "Biometrics",
+    title: "Fingerprint Appointment Notice Ordered",
+    summary: "NIEM 5.0 code indicating an ASC biometrics notice was ordered for generation.",
+    sourceType: "niem",
+    mythNote: "Notice generation precedes physical mail; check Documents tab for the PDF.",
+  },
+  {
+    code: "IMAF",
+    stage: "Biometrics",
+    title: "Fingerprint Appointment Notice Sent",
+    summary: "NIEM 5.0 code logged when USCIS dispatches the ASC biometrics appointment notice.",
+    sourceType: "niem",
+    mythNote: "Download your Form I-797C notice PDF in myUSCIS Documents for date and ASC location.",
+  },
+  {
+    code: "IMAG",
+    stage: "Biometrics",
+    title: "Biometrics Appointment Generated / Scheduled",
+    summary: "Community-observed ELIS event paired with ASC biometrics slot booking and notice PDF.",
+    sourceType: "community",
+    mythNote: "Frequently appears alongside IMAF/FNA when an ASC slot is booked.",
+  },
+  {
+    code: "FNB",
+    stage: "Biometrics",
+    title: "Fingerprints Taken",
+    summary: "NIEM 5.0 code confirming ASC captured applicant fingerprints and photograph.",
+    sourceType: "niem",
+    mythNote: "Does not trigger immediate interview or approval; cases often wait silently afterward.",
+  },
+  {
+    code: "FNC",
+    stage: "Biometrics",
+    title: "FD-258 Sent to FBI",
+    summary: "NIEM 5.0 code showing fingerprint cards or digital prints were routed to the FBI.",
+    sourceType: "niem",
+    mythNote: "Standard FBI fingerprint check step; wait for FNG/FNH completion.",
+  },
+  {
+    code: "FNG",
+    stage: "Biometrics",
+    title: "Fingerprint Processing Complete - Ident",
+    summary: "NIEM 5.0 code meaning FBI fingerprint processing finished with a record match.",
+    sourceType: "niem",
+    mythNote: "Indicates an existing record hit returned for officer review; not an automatic denial.",
+  },
+  {
+    code: "FNH",
+    stage: "Biometrics",
+    title: "Fingerprint Processing Complete - Non-Ident",
+    summary: "NIEM 5.0 code meaning FBI fingerprint processing completed with no match (clear).",
+    sourceType: "niem",
+    mythNote: "Routine fingerprint clearance; case proceeds to adjudication queues.",
+  },
+  // --- Review (8 NIEM + 1 Community) ---
   {
     code: "FTA0",
     stage: "Review",
-    title: "Pre-Adjudication / Background Check Update",
-    summary:
-      "Frequently observed in ELIS logs during initial security/background screening or early file routing.",
-    sourceType: "community",
-    mythNote:
-      "Despite the letters 'FTA', this is NOT 'Failure to Appear'. Multiple FTA0 timestamps usually reflect automated background-check or queue pings.",
+    title: "Database Checks Received",
+    summary: "NIEM 5.0 definition: DATABASE CHECKS RECEIVED. Routine background/database screening ping.",
+    sourceType: "niem",
+    mythNote: "NOT 'Failure to Appear' (which is FL) and NOT 'File Transfer'. Multiple FTA0 events are normal.",
   },
   {
     code: "FTA1",
-    stage: "Intake",
-    title: "Automated Intake / Database Check Acknowledged",
-    summary:
-      "Routine early ELIS intake and background-database check marker commonly paired with ackedByAdjudicatorAndCms.",
-    sourceType: "community",
-    mythNote:
-      "NOT 'Failure to Appear'. In ELIS JSON, FTA1 and ackedByAdjudicatorAndCms are routine early intake acknowledgements and do not indicate a missed appointment.",
-  },
-  {
-    code: "FTA2",
     stage: "Review",
-    title: "Secondary Background / Routing Check",
-    summary:
-      "Community-observed follow-up routing or automated check recorded after initial intake or biometrics.",
+    title: "Secondary / Supervisory Review Database Check",
+    summary: "Community-observed ELIS review refresh seen post-intake, post-interview, or post-RFE.",
     sourceType: "community",
-    mythNote:
-      "Also NOT 'Failure to Appear'. Typically precedes queue movement to a field office or adjudicator.",
+    mythNote: "NOT 'Failure to Appear' (FL) and NOT just early intake; often paired with ackedByAdjudicatorAndCms.",
   },
   {
-    code: "BiometricsRequested",
-    stage: "Biometrics",
-    title: "Biometrics Requested",
-    summary:
-      "USCIS system requested an Application Support Center (ASC) biometrics appointment or fingerprint check.",
+    code: "IP",
+    stage: "Review",
+    title: "Transfer Notice Sent",
+    summary: "NIEM 5.0 code logged when USCIS issues a transfer notice between offices or centers.",
     sourceType: "niem",
-    mythNote:
-      "Wait for the generated notice or BiometricsScheduled event for the actual appointment date.",
+    mythNote: "Usually workload balancing across NBC, service centers, or field offices.",
   },
   {
-    code: "BiometricsScheduled",
-    stage: "Biometrics",
-    title: "Biometrics Appointment Scheduled",
-    summary:
-      "ASC biometrics appointment slot has been booked and a notice PDF is typically generated.",
+    code: "FOA",
+    stage: "Review",
+    title: "File Transfer Ordered (Processing Not Suspended)",
+    summary: "NIEM 5.0 code ordering A-file or case transfer while adjudication stays active.",
     sourceType: "niem",
-    mythNote:
-      "Check the Documents tab in myUSCIS if the paper notice has not arrived in the mail yet.",
+    mythNote: "Processing is NOT suspended (unlike FOB).",
   },
   {
-    code: "BiometricsReuse",
-    stage: "Biometrics",
-    title: "Previously Captured Biometrics Reused",
-    summary:
-      "USCIS determined existing fingerprints and photo on file satisfy biometrics requirements for this filing.",
+    code: "FT",
+    stage: "Review",
+    title: "Processing Hold Lifted",
+    summary: "NIEM 5.0 code confirming a prior processing hold or suspension was cleared.",
     sourceType: "niem",
-    mythNote:
-      "No ASC visit is needed unless USCIS later issues a separate scheduling notice.",
+    mythNote: "Clears hold state; watch updatedAtTimestamp for next adjudication action.",
   },
   {
-    code: "BiometricsCompleted",
-    stage: "Biometrics",
-    title: "Biometrics Captured / Completed",
-    summary:
-      "ASC confirmed fingerprint and photograph capture; case moves toward background check completion.",
+    code: "HC",
+    stage: "Review",
+    title: "Investigative Report / Agency Checks Received",
+    summary: "NIEM 5.0 code logged when external investigative or agency security checks return.",
     sourceType: "niem",
-    mythNote:
-      "Completing biometrics does not guarantee an immediate interview or approval; cases often sit quietly afterward.",
+    mythNote: "Internal clearance receipt; public status text often stays unchanged.",
   },
   {
-    code: "B001",
-    stage: "Biometrics",
-    title: "Biometrics Queue / Fingerprint Action",
-    summary:
-      "Community-observed backend biometrics processing marker logged around ASC scheduling or FBI fingerprint return.",
-    sourceType: "community",
-    mythNote:
-      "Normal biometrics pipeline code; check noticesCount or events for whether an appointment or reuse notice was issued.",
+    code: "HD",
+    stage: "Review",
+    title: "Correspondence Received",
+    summary: "NIEM 5.0 code logging incoming correspondence or inquiry attached to the file.",
+    sourceType: "niem",
+    mythNote: "Confirms receipt of correspondence; not an approval or RFE.",
   },
   {
-    code: "F001",
-    stage: "Biometrics",
-    title: "Fingerprint / File Check Logged",
-    summary:
-      "Backend code commonly reported around fingerprint clearance or initial file verification.",
-    sourceType: "community",
-    mythNote:
-      "Internal milestone only; does not change the public status banner by itself.",
+    code: "IG",
+    stage: "Review",
+    title: "Duplicate Notice Sent",
+    summary: "NIEM 5.0 code indicating USCIS generated and sent a duplicate copy of a notice.",
+    sourceType: "niem",
+    mythNote: "Check myUSCIS Documents for the re-issued PDF.",
   },
+  {
+    code: "IH",
+    stage: "Review",
+    title: "Amended Notice Sent",
+    summary: "NIEM 5.0 code indicating USCIS issued a corrected or amended notice.",
+    sourceType: "niem",
+    mythNote: "Review the amended PDF in Documents carefully for corrected dates or terms.",
+  },
+  // --- Hold (2 NIEM) ---
+  {
+    code: "FOB",
+    stage: "Hold",
+    title: "File Transfer Ordered (Processing Suspended)",
+    summary: "NIEM 5.0 code ordering physical/electronic transfer while suspending active adjudication.",
+    sourceType: "niem",
+    mythNote: "Temporary suspension awaiting file arrival; lifted once FT or a later milestone posts.",
+  },
+  {
+    code: "HB",
+    stage: "Hold",
+    title: "Notice Returned as Undeliverable",
+    summary: "NIEM 5.0 code meaning USPS returned an official USCIS notice as undeliverable.",
+    sourceType: "niem",
+    mythNote: "Urgent: verify mailing address / file AR-11 and download the notice PDF in myUSCIS Documents.",
+  },
+  // --- Evidence (6 NIEM + 1 Community) ---
   {
     code: "IK",
-    stage: "Review",
-    title: "Initial Case Queue / Intake Routing",
-    summary:
-      "Community-observed routing code indicating the case was placed into an active processing or review queue.",
-    sourceType: "community",
-    mythNote:
-      "Seeing IK without a public status change simply reflects internal queue placement.",
+    stage: "Evidence",
+    title: "Request for Additional Evidence (RFE) Sent",
+    summary: "NIEM 5.0 code: REQUEST FOR ADDITIONAL EVIDENCE SENT. Formal RFE issued.",
+    sourceType: "niem",
+    mythNote: "URGENT action item (NOT routine queue): check Documents tab for Form I-797E and strict deadline.",
   },
   {
     code: "IKA",
-    stage: "Review",
-    title: "Queue Assignment / Adjudication Readiness",
-    summary:
-      "Observed when a file transitions from initial intake checks into an officer or field-office review pool.",
-    sourceType: "community",
-    mythNote:
-      "Does not guarantee immediate officer action; wait times still vary by service center or field office.",
-  },
-  {
-    code: "SA",
-    stage: "Review",
-    title: "Supervisory / Secondary Review Action",
-    summary:
-      "Community-reported code appearing when a case undergoes secondary, supervisory, or quality-assurance touch.",
-    sourceType: "community",
-    mythNote:
-      "Can appear on routine approvals as well as holds; it is not automatically adverse.",
-  },
-  {
-    code: "FJ",
-    stage: "Review",
-    title: "File / Adjudication Action Logged",
-    summary:
-      "Community-observed ELIS backend code often appearing shortly before or around officer review milestones.",
-    sourceType: "community",
-    mythNote:
-      "Exact internal label is unpublished by USCIS; treat only as evidence of backend file activity.",
-  },
-  {
-    code: "CaseTransferred",
-    stage: "Review",
-    title: "Case Transferred Between Offices",
-    summary:
-      "Jurisdiction moved from one service center, lockbox, or National Benefits Center to another office.",
-    sourceType: "niem",
-    mythNote:
-      "Transfers are routinely used for workload balancing and do not necessarily indicate a problem.",
-  },
-  {
-    code: "RFEIssued",
     stage: "Evidence",
-    title: "Request for Evidence (RFE) Issued",
-    summary:
-      "USCIS issued a formal Request for Evidence requiring additional documentation by the stated deadline.",
-    sourceType: "niem",
-    mythNote:
-      "Check actionRequired and the Documents tab immediately; missing an RFE deadline risks denial.",
-  },
-  {
-    code: "RFEReceived",
-    stage: "Evidence",
-    title: "Response to RFE Received",
-    summary:
-      "USCIS logged receipt of your RFE response and returned the case to the adjudicator review queue.",
-    sourceType: "niem",
-    mythNote:
-      "Processing times after RFEReceived vary widely depending on whether the file is at a service center or field office.",
-  },
-  {
-    code: "RE",
-    stage: "Evidence",
-    title: "Evidence Request Action",
-    summary:
-      "Community-observed short backend code associated with Request for Evidence generation or processing.",
+    title: "Initial Evidence Request (RFIE/RFE) Sent",
+    summary: "Community-observed ELIS code matching issuance of an initial/additional evidence request.",
     sourceType: "community",
-    mythNote:
-      "Verify whether evidenceRequestsCount > 0 or a new notice PDF is present in your myUSCIS Documents tab.",
+    mythNote: "URGENT: open myUSCIS Documents immediately for the RFE/RFIE PDF and response deadline.",
   },
   {
-    code: "EA",
+    code: "IKE",
     stage: "Evidence",
-    title: "Evidence Acknowledged / Added to File",
-    summary:
-      "Community-observed marker when unsolicited evidence or an RFE response is indexed into the digital file.",
-    sourceType: "community",
-    mythNote:
-      "Uploading unsolicited evidence is logged here, though officers review it at their discretion.",
-  },
-  {
-    code: "NOIDIssued",
-    stage: "Evidence",
-    title: "Notice of Intent to Deny (NOID) Issued",
-    summary:
-      "Formal warning that USCIS intends to deny unless rebutted with compelling evidence by the strict deadline.",
+    title: "Initial Evidence Requested via E-Filing System",
+    summary: "NIEM 5.0 code for an initial evidence request issued electronically inside ELIS.",
     sourceType: "niem",
-    mythNote:
-      "More serious than an RFE and typically carries a shorter 30-day response window; review the notice PDF urgently.",
-  },
-  {
-    code: "InterviewScheduled",
-    stage: "Interview",
-    title: "Interview Scheduled",
-    summary:
-      "Field office scheduled an in-person interview and generated the appointment notice.",
-    sourceType: "niem",
-    mythNote:
-      "If interview notice has not arrived by mail, download it from myUSCIS Documents before the interview date.",
-  },
-  {
-    code: "InterviewCancelled",
-    stage: "Interview",
-    title: "Interview Cancelled / Descheduled",
-    summary:
-      "Previously scheduled interview was cancelled or postponed by USCIS (or waived in eligible categories).",
-    sourceType: "niem",
-    mythNote:
-      "Do not assume denial; USCIS sometimes cancels interviews when waiving them for I-485/I-751 or rescheduling.",
-  },
-  {
-    code: "H008",
-    stage: "Hold",
-    title: "Internal Hold / Pending Background or Visa Availability",
-    summary:
-      "Community-observed hold marker frequently seen during extended security checks, A-file wait, or visa retrogression.",
-    sourceType: "community",
-    mythNote:
-      "H008 does not mean denial; it indicates the file is paused awaiting an external clearance, physical file, or visa number.",
+    mythNote: "Check actionRequired and Documents tab immediately for upload instructions and deadline.",
   },
   {
     code: "HA",
-    stage: "Hold",
-    title: "Administrative / File Hold Action",
-    summary:
-      "Community-observed hold or suspense code logged while a case awaits internal routing or external verification.",
-    sourceType: "community",
-    mythNote:
-      "May clear silently without a public status update once the underlying dependency resolves.",
+    stage: "Evidence",
+    title: "Response to Request Notice Received",
+    summary: "NIEM 5.0 code confirming USCIS received your RFE or NOID response packet.",
+    sourceType: "niem",
+    mythNote: "Evidence response logged (NOT an administrative hold); case returns to review queue.",
   },
   {
-    code: "CaseReopened",
-    stage: "Hold",
-    title: "Case Reopened / Motion Logged",
-    summary:
-      "Previously closed or denied record reopened for further review or correction.",
+    code: "II",
+    stage: "Evidence",
+    title: "Notice of Intent to Deny (NOID) Sent",
+    summary: "NIEM 5.0 code warning USCIS intends to deny unless rebutted before a strict short deadline.",
     sourceType: "niem",
-    mythNote:
-      "Monitor updatedAtTimestamp and notices closely for new RFE or interview actions.",
+    mythNote: "Critical deadline (often 30 days); download PDF immediately and consider immigration counsel.",
   },
+  {
+    code: "IO",
+    stage: "Evidence",
+    title: "Reopening Notice Sent",
+    summary: "NIEM 5.0 code issued when USCIS sends a reopening notice on a previously decided case.",
+    sourceType: "niem",
+    mythNote: "Check Documents tab and updatedAtTimestamp closely for new deadlines or actions.",
+  },
+  {
+    code: "IR",
+    stage: "Evidence",
+    title: "Revocation Notice Sent",
+    summary: "NIEM 5.0 code indicating a revocation notice or intent-to-revoke notice was sent.",
+    sourceType: "niem",
+    mythNote: "Serious adverse notice; check Documents tab immediately and consult qualified counsel.",
+  },
+  // --- Interview (8 NIEM) ---
+  {
+    code: "FH",
+    stage: "Interview",
+    title: "Placed in Interview Queue",
+    summary: "NIEM 5.0 code: PLACE IN INTERVIEW QUE. Case entered the field-office interview queue.",
+    sourceType: "niem",
+    mythNote: "Queued for scheduling; actual date appears only after FJ/IM notice generation.",
+  },
+  {
+    code: "FHB",
+    stage: "Interview",
+    title: "Ready for Interview Scheduling",
+    summary: "NIEM 5.0 code confirming pre-interview checks cleared and the file awaits a slot.",
+    sourceType: "niem",
+    mythNote: "Wait times still depend on local field office backlog.",
+  },
+  {
+    code: "FJ",
+    stage: "Interview",
+    title: "Interview Scheduled / Notice Ordered",
+    summary: "NIEM 5.0 code: INTERVIEW SCHEDULED/NOTICE ORDERED. Field office scheduled an interview.",
+    sourceType: "niem",
+    mythNote: "Not a vague routing log; check Documents tab for Form I-797C date and address.",
+  },
+  {
+    code: "IM",
+    stage: "Interview",
+    title: "Interview Notice Sent",
+    summary: "NIEM 5.0 code confirming USCIS sent the official interview appointment notice.",
+    sourceType: "niem",
+    mythNote: "Download the Form I-797C PDF in Documents if paper mail has not arrived.",
+  },
+  {
+    code: "FKA",
+    stage: "Interview",
+    title: "Interview Descheduled",
+    summary: "NIEM 5.0 code logged when a scheduled interview is cancelled or descheduled.",
+    sourceType: "niem",
+    mythNote: "Does not always mean denial; occurs on reschedules and interview waivers too.",
+  },
+  {
+    code: "FKB",
+    stage: "Interview",
+    title: "Interview Cancelled by Request",
+    summary: "NIEM 5.0 code indicating interview cancellation following an applicant or office request.",
+    sourceType: "niem",
+    mythNote: "Watch for FM reschedule or new notice PDF.",
+  },
+  {
+    code: "FM",
+    stage: "Interview",
+    title: "Interview Rescheduled",
+    summary: "NIEM 5.0 code indicating a cancelled/postponed interview received a new slot.",
+    sourceType: "niem",
+    mythNote: "Verify new date and time in the updated Form I-797C PDF.",
+  },
+  {
+    code: "FL",
+    stage: "Interview",
+    title: "Failed to Appear (Interview or ADIT)",
+    summary: "NIEM 5.0 code: FAILED TO APPEAR FOR INTERVIEW OR ADIT PROCESSING.",
+    sourceType: "niem",
+    mythNote: "THIS is the real Failure to Appear code (NOT FTA0/FTA1); check notice immediately.",
+  },
+  // --- Decision (7 NIEM + 5 Community) ---
   {
     code: "DA",
     stage: "Decision",
-    title: "Decision / Approval Action Logged",
-    summary:
-      "Community-observed decision-stage marker often seen around final adjudication or notice generation.",
+    title: "Approved / Notice Ordered",
+    summary: "NIEM 5.0 definition: APPROVED/NOTICE ORDERED. Approval recorded and notice queued.",
+    sourceType: "niem",
+    mythNote: "Verify the official Approval Notice PDF in Documents and watch closed flag.",
+  },
+  {
+    code: "DB",
+    stage: "Decision",
+    title: "Approved & Certified / Notice Ordered",
+    summary: "NIEM 5.0 definition: APPROVED & CERTIFIED/NOTICE ORDERED.",
+    sourceType: "niem",
+    mythNote: "Check Documents tab for the certified approval notice.",
+  },
+  {
+    code: "H008",
+    stage: "Decision",
+    title: "Case Approved / Decision Rendered",
+    summary: "Community-observed ELIS approval code logged when an officer renders an approval.",
     sourceType: "community",
-    mythNote:
-      "Wait for CaseApproved, CardProduced, or an official notice PDF in Documents to confirm the exact outcome.",
+    mythNote: "NOT an internal hold! Note: a July 22–23, 2026 USCIS glitch briefly flashed H008 on unapproved cases—always verify an Approval PDF in Documents.",
   },
   {
-    code: "D1",
+    code: "SA",
     stage: "Decision",
-    title: "Primary Decision Milestone",
-    summary:
-      "Community-observed adjudication sign-off code commonly seen right before approval or card production.",
+    title: "Status Adjusted / Approval Milestone",
+    summary: "Community-observed ELIS milestone commonly logged at status adjustment or approval.",
     sourceType: "community",
-    mythNote:
-      "Not an official public status; check closed flag and official notices before celebrating.",
+    mythNote: "Confirm with official notice PDF in Documents and closed flag.",
   },
   {
-    code: "D2",
+    code: "EA",
     stage: "Decision",
-    title: "Post-Decision Fulfillment / Dispatch",
-    summary:
-      "Community-observed code following decision sign-off during notice printing or card fulfillment.",
+    title: "Denial Notice Ordered",
+    summary: "NIEM 5.0 definition: DENIAL NOTICE ORDERED. Adverse denial decision recorded.",
+    sourceType: "niem",
+    mythNote: "Adverse decision (NOT evidence upload!). Check Documents immediately for Form I-290B / N-336 deadlines.",
+  },
+  {
+    code: "EB",
+    stage: "Decision",
+    title: "Denial & Certification Notice Ordered",
+    summary: "NIEM 5.0 definition: DENIAL & CERTIFICATION NOTICE ORDERED.",
+    sourceType: "niem",
+    mythNote: "Adverse certified denial; review notice PDF urgently with qualified counsel.",
+  },
+  {
+    code: "H016",
+    stage: "Decision",
+    title: "Case Terminated / Denied",
+    summary: "Community-observed ELIS code indicating termination or denial (counterpart to H008).",
     sourceType: "community",
-    mythNote:
-      "Typically followed by CardProduced or CardMailed for card-bearing benefits.",
+    mythNote: "Verify the written decision notice PDF in myUSCIS Documents immediately.",
   },
   {
-    code: "CaseApproved",
+    code: "IT",
     stage: "Decision",
-    title: "Case Approved",
-    summary:
-      "Adjudicator approved the underlying immigration benefit application or petition.",
+    title: "Withdrawal Acknowledgment Notice Sent",
+    summary: "NIEM 5.0 code confirming USCIS acknowledged withdrawal and sent closing notice.",
     sourceType: "niem",
-    mythNote:
-      "Approval notice and any associated card production happen in separate post-decision steps.",
+    mythNote: "Withdrawals close the filing; verify notice PDF in Documents.",
   },
   {
-    code: "CardProduced",
+    code: "FP",
     stage: "Decision",
-    title: "Card Was Produced",
-    summary:
-      "Secure document facility printed and encoded the EAD, Green Card, or travel document.",
+    title: "ADIT Processing Requested After Approval",
+    summary: "NIEM 5.0 code initiating post-approval ADIT / card-production processing.",
     sourceType: "niem",
-    mythNote:
-      "USPS tracking usually appears only after CardMailed fires.",
+    mythNote: "Post-approval fulfillment step leading toward IN or card delivery.",
   },
   {
-    code: "CardMailed",
+    code: "IN",
     stage: "Decision",
-    title: "Card Was Mailed",
-    summary:
-      "USCIS handed the produced card to USPS for delivery to the address of record.",
+    title: "ADIT Notice Sent",
+    summary: "NIEM 5.0 code confirming temporary evidence / ADIT notice was dispatched.",
     sourceType: "niem",
-    mythNote:
-      "Check your myUSCIS case status or USPS Informed Delivery for the tracking number.",
+    mythNote: "Check Documents tab for instructions or notice details.",
   },
   {
-    code: "OathScheduled",
+    code: "LEE",
     stage: "Decision",
-    title: "Naturalization Oath Ceremony Scheduled",
-    summary:
-      "N-400 applicant has been scheduled for the administrative or judicial Oath of Allegiance ceremony.",
-    sourceType: "niem",
-    mythNote:
-      "You remain a permanent resident until you actually take the Oath and receive your Certificate of Naturalization.",
+    title: "Card / Document Picked Up by USPS",
+    summary: "Community-observed ELIS fulfillment code when USPS picks up the produced card.",
+    sourceType: "community",
+    mythNote: "Watch myUSCIS or USPS Informed Delivery for tracking updates.",
   },
   {
-    code: "CaseDenied",
+    code: "LED",
     stage: "Decision",
-    title: "Case Denied",
-    summary:
-      "USCIS issued a denial decision; reasons and appeal/motion rights appear in the written decision notice.",
-    sourceType: "niem",
-    mythNote:
-      "Review the written notice immediately for strict Form I-290B or N-336 filing deadlines.",
-  },
-  {
-    code: "CaseClosed",
-    stage: "Decision",
-    title: "Case Administratively Closed",
-    summary:
-      "ELIS marked the filing closed following final adjudication, withdrawal, or administrative closure.",
-    sourceType: "niem",
-    mythNote:
-      "Administrative closure is distinct from denial; verify the closing notice PDF in myUSCIS Documents.",
-  },
-  {
-    code: "BiometricsWaived",
-    stage: "Biometrics",
-    title: "Biometrics Requirement Waived",
-    summary:
-      "USCIS waived biometrics capture for this petition based on eligibility rules or existing records.",
-    sourceType: "niem",
-    mythNote:
-      "No ASC appointment is required unless USCIS subsequently schedules one.",
-  },
-  {
-    code: "OathCompleted",
-    stage: "Decision",
-    title: "Naturalization Oath Completed",
-    summary:
-      "Applicant took the Oath of Allegiance and USCIS recorded completion of naturalization.",
-    sourceType: "niem",
-    mythNote:
-      "Keep your Certificate of Naturalization safe and update Social Security and passport records.",
-  },
-  {
-    code: "NoticeMailed",
-    stage: "Review",
-    title: "Official Notice Generated & Mailed",
-    summary:
-      "USCIS generated an official Form I-797 notice and queued physical USPS mailing.",
-    sourceType: "niem",
-    mythNote:
-      "Digital PDFs in your myUSCIS Documents tab usually appear days before the paper letter arrives.",
-  },
-  {
-    code: "AddressUpdated",
-    stage: "Intake",
-    title: "Applicant Address Updated (AR-11)",
-    summary:
-      "USCIS recorded an address change on the active electronic case file.",
-    sourceType: "niem",
-    mythNote:
-      "Verify that upcoming mailed notices and cards reflect your updated mailing address.",
-  },
-  {
-    code: "RFEExpired",
-    stage: "Hold",
-    title: "RFE Response Window Elapsed",
-    summary:
-      "System flagged that an evidence response deadline passed without a logged timely response.",
-    sourceType: "niem",
-    mythNote:
-      "If you submitted your RFE response on time, verify delivery proof and contact USCIS immediately.",
-  },
-  {
-    code: "AppealFiled",
-    stage: "Hold",
-    title: "Appeal or Motion to Reopen Logged",
-    summary:
-      "Form I-290B or N-336 appeal/motion packet was linked to the underlying electronic case.",
-    sourceType: "niem",
-    mythNote:
-      "Appeals and motions are routed separately from initial processing queues.",
+    title: "Card / Document Delivered by USPS",
+    summary: "Community-observed ELIS fulfillment code when USPS confirms card delivery.",
+    sourceType: "community",
+    mythNote: "Check your mailbox and verify card details once received.",
   },
 ]);
 
@@ -528,7 +530,7 @@ export const SAMPLE_CASE_BEFORE = Object.freeze({
       {
         receiptNumber: "IOE0929990001",
         eventId: "evt-sample-2",
-        eventCode: "BiometricsScheduled",
+        eventCode: "IMAF",
         createdAt: "2026-06-28",
         createdAtTimestamp: "2026-06-28T16:39:45.000Z",
         updatedAt: "2026-06-28",
@@ -580,7 +582,7 @@ export const SAMPLE_CASE_AFTER = Object.freeze({
       {
         receiptNumber: "IOE0929990001",
         eventId: "evt-sample-2",
-        eventCode: "BiometricsScheduled",
+        eventCode: "IMAF",
         createdAt: "2026-06-28",
         createdAtTimestamp: "2026-06-28T16:39:45.000Z",
         updatedAt: "2026-06-28",
@@ -980,6 +982,9 @@ export function analyzeCase(data, nowIso) {
       hasHold = true;
       continue;
     }
+    if (ev.eventCode === "FT" || st === "Interview" || st === "Decision") {
+      hasHold = false;
+    }
     const idx = stageOrder.indexOf(st);
     if (idx !== -1) {
       reachedStagesSet.add(st);
@@ -999,6 +1004,8 @@ export function analyzeCase(data, nowIso) {
   else if (flags.actionRequired || evidenceRequestsCount > 0) diagnosisKey = "ACTION_REQUIRED";
   else if (flags.cmsFailure) diagnosisKey = "CMS_FAILURE";
   else if (currentStage === "Hold") diagnosisKey = "HOLD_WAIT";
+  else if (currentStage === "Decision") diagnosisKey = "DECISION";
+  else if (currentStage === "Evidence") diagnosisKey = "EVIDENCE";
   else if (currentStage === "Interview") diagnosisKey = "INTERVIEW_UPCOMING";
   else if (silentTouchDetected && noticesCount > 0) diagnosisKey = "SILENT_TOUCH_WITH_NOTICES";
   else if (silentTouchDetected) diagnosisKey = "SILENT_TOUCH_ACTIVE";

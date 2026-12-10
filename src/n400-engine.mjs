@@ -224,43 +224,61 @@ export function parseCbpTravelHistory(rawText) {
   }
 
   if (cbpEvents.length > 0) {
-    cbpEvents.sort((a, b) => {
-      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-      if (a.type === b.type) return a.lineNo - b.lineNo;
-      return a.type === "departure" ? -1 : 1;
-    });
-
-    let openDeparture = null;
+    const byDate = new Map();
     for (const ev of cbpEvents) {
-      if (ev.type === "departure") {
+      if (!byDate.has(ev.date)) byDate.set(ev.date, []);
+      byDate.get(ev.date).push(ev);
+    }
+    const sortedDates = [...byDate.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    let openDeparture = null;
+
+    const buildNote = (depNote, arrNote) => {
+      const parts = [depNote, arrNote].filter(Boolean);
+      return parts.length === 2 && parts[0] === parts[1] ? parts[0] : parts.join(" -> ");
+    };
+
+    for (const d of sortedDates) {
+      const dayEvents = byDate.get(d).sort((a, b) => a.lineNo - b.lineNo);
+      const dayDeps = dayEvents.filter((e) => e.type === "departure");
+      const dayArrs = dayEvents.filter((e) => e.type === "arrival");
+
+      while (openDeparture && dayArrs.length > 0) {
+        const arr = dayArrs.shift();
+        trips.push({
+          departDate: openDeparture.date,
+          returnDate: arr.date,
+          note: buildNote(openDeparture.note, arr.note),
+        });
+        openDeparture = null;
+      }
+
+      while (dayDeps.length > 0 && dayArrs.length > 0) {
+        const dep = dayDeps.shift();
+        const arr = dayArrs.shift();
+        trips.push({
+          departDate: dep.date,
+          returnDate: arr.date,
+          note: buildNote(dep.note, arr.note),
+        });
+      }
+
+      for (const arr of dayArrs) {
+        pushWarn(
+          "CBP_UNMATCHED_ARRIVAL",
+          { date: arr.date },
+          `Arrival on ${arr.date} has no preceding departure in the pasted CBP log (may represent initial entry or pre-history travel).`
+        );
+      }
+
+      for (const dep of dayDeps) {
         if (openDeparture) {
           pushWarn(
             "CBP_DOUBLE_DEPARTURE",
-            { d1: openDeparture.date, d2: ev.date },
-            `Unmatched departure on ${openDeparture.date} before another departure on ${ev.date}.`
+            { d1: openDeparture.date, d2: dep.date },
+            `Unmatched departure on ${openDeparture.date} before another departure on ${dep.date}.`
           );
         }
-        openDeparture = ev;
-      } else if (ev.type === "arrival") {
-        if (!openDeparture) {
-          pushWarn(
-            "CBP_UNMATCHED_ARRIVAL",
-            { date: ev.date },
-            `Arrival on ${ev.date} has no preceding departure in the pasted CBP log (may represent initial entry or pre-history travel).`
-          );
-        } else {
-          const noteParts = [openDeparture.note, ev.note].filter(Boolean);
-          const uniqueNote =
-            noteParts.length === 2 && noteParts[0] === noteParts[1]
-              ? noteParts[0]
-              : noteParts.join(" -> ");
-          trips.push({
-            departDate: openDeparture.date,
-            returnDate: ev.date,
-            note: uniqueNote,
-          });
-          openDeparture = null;
-        }
+        openDeparture = dep;
       }
     }
     if (openDeparture) {
@@ -411,6 +429,7 @@ export function calculateN400Presence({
       returnDate,
       daysOutside,
       daysOutsideInWindow,
+      overlapsWindow,
       clippedToWindow,
       continuousResidenceFlag,
       note,
@@ -462,7 +481,7 @@ export function calculateN400Presence({
     Math.round((daysPresent / requiredPresenceDays) * 1000) / 10
   );
   const maxSingleTripDaysOutside = normalizedTrips.reduce(
-    (max, row) => Math.max(max, row.daysOutsideInWindow > 0 ? row.daysOutside : 0),
+    (max, row) => Math.max(max, row.overlapsWindow ? row.daysOutside : 0),
     0
   );
   const meetsPhysicalPresenceOnly = daysPresent >= requiredPresenceDays;
